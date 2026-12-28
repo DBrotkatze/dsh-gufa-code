@@ -75,6 +75,22 @@ export function register(router, env) {
     }
   }
 
+  /** 兼容 DSH 0.2/0.3 的 Workspace.path 与 0.4 的 workspace 环境模型（取默认环境主目录）。 */
+  const workspacePathOf = (registry, item) => {
+    const value = item !== null && typeof item === 'object' ? item : {}
+    if (typeof value.path === 'string' && value.path !== '') return value.path
+    try {
+      const environments = registry !== null && registry !== undefined ? registry.environments : undefined
+      if (environments !== null && environments !== undefined && typeof environments.mainDirectory === 'function' && typeof value.defaultEnvironmentId === 'string' && value.defaultEnvironmentId !== '') {
+        const directory = environments.mainDirectory(value.defaultEnvironmentId)
+        if (typeof directory === 'string' && directory !== '') return directory
+      }
+    } catch {
+      /* DSH 0.4 之前的 registry 没有 environments */
+    }
+    return ''
+  }
+
   /** DSH 原生工作区列表（与经典模式同一份 workspaceRegistry 数据）。 */
   router.method('workspaces.list', async () => {
     const registry = serviceOf('workspaceRegistry')
@@ -92,7 +108,7 @@ export function register(router, env) {
         const value = item !== null && typeof item === 'object' ? item : {}
         return {
           id: typeof value.id === 'string' ? value.id : '',
-          path: typeof value.path === 'string' ? value.path : '',
+          path: workspacePathOf(registry, value),
           title: typeof value.title === 'string' && value.title !== '' ? value.title : '',
         }
       })
@@ -141,7 +157,7 @@ export function register(router, env) {
         try {
           views = registry.list().map((item) => ({
             workspaceId: item.id,
-            path: item.path,
+            path: workspacePathOf(registry, item),
             title: item.title,
             sessionIds: Array.isArray(item.sessionIds) ? item.sessionIds : [],
           }))

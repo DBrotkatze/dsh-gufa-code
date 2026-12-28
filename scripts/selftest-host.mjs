@@ -533,6 +533,29 @@ try {
   const wsNone = await wsRouterUnavailable.methods.get('workspaces.list')({})
   check('workspaces.list unavailable fallback', wsNone.available === false && wsNone.workspaces.length === 0)
 
+  /* DSH 0.4：Workspace 不再有 path，改成 defaultEnvironmentId → environments.mainDirectory() */
+  const ws04Router = makeRouter()
+  const ws04Registry = {
+    list: () => [
+      { id: 'ws-a', title: 'Env Project A', defaultEnvironmentId: 'env-a', sessionIds: [] },
+      { id: 'ws-b', title: 'Env Project B', defaultEnvironmentId: 'env-b', sessionIds: [] },
+    ],
+    environments: {
+      mainDirectory: (id) => ({ 'env-a': '/tmp/env-project-a', 'env-b': '/tmp/env-project-b' }[id]),
+    },
+  }
+  project.register(ws04Router, {
+    ctx: {
+      get(name) {
+        if (name === 'workspaceRegistry') return ws04Registry
+        return undefined
+      },
+    },
+    projects: new ProjectRegistry(),
+  })
+  const ws04List = await ws04Router.methods.get('workspaces.list')({})
+  check('workspaces.list resolves DSH 0.4 environment main directory', ws04List.available === true && ws04List.workspaces.length === 2 && ws04List.workspaces[0].path === '/tmp/env-project-a' && ws04List.workspaces[1].path === '/tmp/env-project-b' && ws04List.workspaces[0].title === 'Env Project A', JSON.stringify(ws04List))
+
   /* DSH 0.3：批量标题返回有序 SessionTitleObservationResult[]；0.2.2 返回按 id 映射的旧形态。 */
   const titleRouter = makeRouter()
   const titleCtx = {

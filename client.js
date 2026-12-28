@@ -16,7 +16,7 @@ const GUFA_NS = 'gufa-code'
 const G = {}
 G.NS = GUFA_NS
 /** 客户端构建标记（排查页面是否加载了新代码时看标题栏） */
-G.BUILD = '1.3.239'
+G.BUILD = '1.3.240'
 G.PANEL_ID = 'gufa-code'
 /** 从哪个工作区点进来的（工作区菜单/节点按钮写入，App 启动时消费）。 */
 G.pendingEntryWorkspace = null
@@ -13588,36 +13588,48 @@ G.GufaApp = function GufaApp(props) {
       }
     }
     let disposeInject = null
-    try {
-      if (G.ctx !== null && G.ctx !== undefined && typeof G.ctx.inject === 'function') {
-        disposeInject = G.ctx.inject(['uiSession', 'uiSession.sessionStatus'], (scope) => {
-          let source
-          try {
-            source = scope !== null && scope !== undefined ? scope.uiSession?.sessionStatus : undefined
-          } catch {
-            source = undefined
-          }
-          if (source === undefined || source === null) {
+    const injectStatus = (key) => {
+      try {
+        if (G.ctx !== null && G.ctx !== undefined && typeof G.ctx.inject === 'function') {
+          const dispose = G.ctx.inject(['uiSession', key], (scope) => {
+            let source
             try {
-              source = scope !== null && scope !== undefined && typeof scope.get === 'function' ? scope.get('uiSession.sessionStatus') : undefined
+              source = scope !== null && scope !== undefined ? scope.uiSession?.sessionStatus : undefined
             } catch {
               source = undefined
             }
+            if (source === undefined || source === null) {
+              try {
+                source = scope !== null && scope !== undefined && typeof scope.get === 'function' ? scope.get(key) : undefined
+              } catch {
+                source = undefined
+              }
+            }
+            tryAttach(source)
+          })
+          if (dispose !== undefined && dispose !== null) {
+            if (disposeInject === null) disposeInject = dispose
+            else if (disposeInject !== null && typeof disposeInject.push !== 'function') disposeInject = [disposeInject, dispose]
           }
-          tryAttach(source)
-        })
+        }
+      } catch {
+        /* 旧版 DSH / 无 Cordis inject 时保持直接读取路径 */
       }
-    } catch {
-      /* 旧版 DSH / 无 Cordis inject 时保持直接读取路径 */
     }
+    /* DSH 0.4 起关联服务键用冒号（uiSession:sessionStatus）；旧版用点号，两个都试 */
+    injectStatus('uiSession.sessionStatus')
+    injectStatus('uiSession:sessionStatus')
     return () => {
       disposed = true
       if (typeof detach === 'function') detach()
       detach = null
       attachedSource = null
       try {
-        if (typeof disposeInject === 'function') disposeInject()
-        else if (disposeInject !== null && disposeInject !== undefined && typeof disposeInject.dispose === 'function') disposeInject.dispose()
+        const disposers = Array.isArray(disposeInject) ? disposeInject : [disposeInject]
+        for (const dispose of disposers) {
+          if (typeof dispose === 'function') dispose()
+          else if (dispose !== null && dispose !== undefined && typeof dispose.dispose === 'function') dispose.dispose()
+        }
       } catch {
         /* ignore */
       }
@@ -15396,10 +15408,12 @@ G.GufaApp = function GufaApp(props) {
     setWorkspaceDialog({ loading: true, available: true, workspaces: [], error: '' })
     try {
       const value = await G.api('workspaces.list', {})
+      const list = Array.isArray(value?.workspaces) ? value.workspaces : []
+      void G.api('dev.log', { message: `workspace-dialog list count=${list.length} paths=${list.map((item) => String(item?.path ?? '')).join('|').slice(0, 300)}` }).catch(() => {})
       setWorkspaceDialog({
         loading: false,
         available: value?.available !== false,
-        workspaces: Array.isArray(value?.workspaces) ? value.workspaces : [],
+        workspaces: list,
         error: '',
       })
     } catch (error) {
@@ -17199,7 +17213,7 @@ G.installWorkspaceMenuEntry = function installWorkspaceMenuEntry(ctx) {
     }
   }
 
-  const isRenameText = (text) => text === '重命名' || /^rename$/i.test(text)
+  const isRenameText = (text) => /^(重命名|编辑工作区)/.test(text) || /^(rename|edit workspace)/i.test(text)
   const isDeleteText = (text) => text.includes('删除工作区') || /delete workspace/i.test(text)
 
   /** 找文本最深匹配的元素（避免选中包含图标的父容器）。 */
@@ -17216,15 +17230,15 @@ G.installWorkspaceMenuEntry = function installWorkspaceMenuEntry(ctx) {
   const findWorkspaceMenu = () => {
     for (const menu of Array.from(document.querySelectorAll('[role="menu"]'))) {
       const text = menu.textContent ?? ''
-      if (isDeleteText(text) && /重命名|rename/i.test(text)) return menu
+      if (isDeleteText(text) && isRenameText(text)) return menu
     }
     for (const element of Array.from(document.body.querySelectorAll('div,ul,section'))) {
       const text = element.textContent ?? ''
-      if (!isDeleteText(text) || !/重命名|rename/i.test(text)) continue
+      if (!isDeleteText(text) || !isRenameText(text)) continue
       let deeper = false
       for (const child of Array.from(element.children)) {
         const childText = child.textContent ?? ''
-        if (isDeleteText(childText) && /重命名|rename/i.test(childText)) {
+        if (isDeleteText(childText) && isRenameText(childText)) {
           deeper = true
           break
         }
@@ -17289,11 +17303,19 @@ G.installWorkspaceMenuEntry = function installWorkspaceMenuEntry(ctx) {
   const scan = () => {
     try {
       const menu = findWorkspaceMenu()
-      if (menu === null) return
+      const roleMenus = document.querySelectorAll('[role="menu"]')
+      if (menu === null) {
+        if (!diagLogged && roleMenus.length > 0) {
+          diagLogged = true
+          const sample = Array.from(roleMenus).map((node) => (node.textContent ?? '').trim().slice(0, 80)).join(' | ')
+          log(`diag roleMenus=${roleMenus.length} injected=false sample=${sample}`)
+        }
+        return
+      }
       const injected = injectInto(menu)
       if (!diagLogged) {
         diagLogged = true
-        log(`diag roleMenus=${document.querySelectorAll('[role="menu"]').length} injected=${injected}`)
+        log(`diag roleMenus=${roleMenus.length} injected=${injected}`)
       }
     } catch (error) {
       if (!diagLogged) {

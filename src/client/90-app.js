@@ -452,36 +452,48 @@ G.GufaApp = function GufaApp(props) {
       }
     }
     let disposeInject = null
-    try {
-      if (G.ctx !== null && G.ctx !== undefined && typeof G.ctx.inject === 'function') {
-        disposeInject = G.ctx.inject(['uiSession', 'uiSession.sessionStatus'], (scope) => {
-          let source
-          try {
-            source = scope !== null && scope !== undefined ? scope.uiSession?.sessionStatus : undefined
-          } catch {
-            source = undefined
-          }
-          if (source === undefined || source === null) {
+    const injectStatus = (key) => {
+      try {
+        if (G.ctx !== null && G.ctx !== undefined && typeof G.ctx.inject === 'function') {
+          const dispose = G.ctx.inject(['uiSession', key], (scope) => {
+            let source
             try {
-              source = scope !== null && scope !== undefined && typeof scope.get === 'function' ? scope.get('uiSession.sessionStatus') : undefined
+              source = scope !== null && scope !== undefined ? scope.uiSession?.sessionStatus : undefined
             } catch {
               source = undefined
             }
+            if (source === undefined || source === null) {
+              try {
+                source = scope !== null && scope !== undefined && typeof scope.get === 'function' ? scope.get(key) : undefined
+              } catch {
+                source = undefined
+              }
+            }
+            tryAttach(source)
+          })
+          if (dispose !== undefined && dispose !== null) {
+            if (disposeInject === null) disposeInject = dispose
+            else if (disposeInject !== null && typeof disposeInject.push !== 'function') disposeInject = [disposeInject, dispose]
           }
-          tryAttach(source)
-        })
+        }
+      } catch {
+        /* 旧版 DSH / 无 Cordis inject 时保持直接读取路径 */
       }
-    } catch {
-      /* 旧版 DSH / 无 Cordis inject 时保持直接读取路径 */
     }
+    /* DSH 0.4 起关联服务键用冒号（uiSession:sessionStatus）；旧版用点号，两个都试 */
+    injectStatus('uiSession.sessionStatus')
+    injectStatus('uiSession:sessionStatus')
     return () => {
       disposed = true
       if (typeof detach === 'function') detach()
       detach = null
       attachedSource = null
       try {
-        if (typeof disposeInject === 'function') disposeInject()
-        else if (disposeInject !== null && disposeInject !== undefined && typeof disposeInject.dispose === 'function') disposeInject.dispose()
+        const disposers = Array.isArray(disposeInject) ? disposeInject : [disposeInject]
+        for (const dispose of disposers) {
+          if (typeof dispose === 'function') dispose()
+          else if (dispose !== null && dispose !== undefined && typeof dispose.dispose === 'function') dispose.dispose()
+        }
       } catch {
         /* ignore */
       }
@@ -2260,10 +2272,12 @@ G.GufaApp = function GufaApp(props) {
     setWorkspaceDialog({ loading: true, available: true, workspaces: [], error: '' })
     try {
       const value = await G.api('workspaces.list', {})
+      const list = Array.isArray(value?.workspaces) ? value.workspaces : []
+      void G.api('dev.log', { message: `workspace-dialog list count=${list.length} paths=${list.map((item) => String(item?.path ?? '')).join('|').slice(0, 300)}` }).catch(() => {})
       setWorkspaceDialog({
         loading: false,
         available: value?.available !== false,
-        workspaces: Array.isArray(value?.workspaces) ? value.workspaces : [],
+        workspaces: list,
         error: '',
       })
     } catch (error) {

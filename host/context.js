@@ -261,14 +261,23 @@ export function createRouter(ctx) {
      用运行时可选注入，不让静态 inject 卡住旧版 DSH。 */
   try {
     if (ctx !== null && ctx !== undefined && typeof ctx.inject === 'function') {
-      ctx.inject(['connection', 'connection.authentication'], (scope) => {
+      const bind = (key) => {
         try {
-          const value = scope !== null && scope !== undefined ? scope.connection : undefined
-          if (value !== undefined && value !== null) runtimeConnection = value
+          ctx.inject(['connection', key], (scope) => {
+            try {
+              const value = scope !== null && scope !== undefined ? scope.connection : undefined
+              if (value !== undefined && value !== null) runtimeConnection = value
+            } catch {
+              /* ignore */
+            }
+          })
         } catch {
           /* ignore */
         }
-      })
+      }
+      /* DSH 0.4 起关联服务键用冒号；旧版用点号，两个都试 */
+      bind('connection.authentication')
+      bind('connection:authentication')
     }
   } catch {
     /* 旧版 Cordis / 测试假 ctx */
