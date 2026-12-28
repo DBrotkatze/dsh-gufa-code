@@ -16,7 +16,7 @@ const GUFA_NS = 'gufa-code'
 const G = {}
 G.NS = GUFA_NS
 /** 客户端构建标记（排查页面是否加载了新代码时看标题栏） */
-G.BUILD = '1.3.242'
+G.BUILD = '1.3.243'
 G.PANEL_ID = 'gufa-code'
 /** 从哪个工作区点进来的（工作区菜单/节点按钮写入，App 启动时消费）。 */
 G.pendingEntryWorkspace = null
@@ -17181,6 +17181,11 @@ G.GufaApp = function GufaApp(props) {
  * 这是 build-client.mjs 拼接的最后一个文件，factory 必须在这里返回插件对象。
  */
 /** 从工作区「…」菜单进入古法编程：先记住目标工作区 key，再进入 IDE 由 boot 按 key 打开。 */
+/** 工作区「…」菜单里的古法编程图标（官方 contextMenu.icon keyed slot 用）。 */
+G.GufaMenuIcon = function GufaMenuIcon() {
+  return h(G.Icon, { name: 'code', size: 16 })
+}
+
 G.enterGufaFromWorkspace = function enterGufaFromWorkspace(workspaceKey) {
   try {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
@@ -17223,10 +17228,33 @@ G.installWorkspaceContextMenu = function installWorkspaceContextMenu(ctx) {
             return [{
               id: 'open',
               label,
+              icon: { key: 'gufa-code.menu' },
               run: () => { G.enterGufaFromWorkspace(workspaceId) },
             }]
           },
         })
+        /* 注册菜单图标槽：DSH 0.4 的 contextMenu.icon 是 keyed slot */
+        try {
+          if (typeof ctx.inject === 'function') {
+            ctx.inject(['slots'], (slotScope) => {
+              try {
+                const slots = slotScope !== null && slotScope !== undefined ? slotScope.slots : undefined
+                if (slots !== undefined && slots !== null && typeof slots.inject === 'function') {
+                  slots.inject('contextMenu.icon', () => slots.register({ name: 'contextMenu.icon', key: 'gufa-code.menu' }, G.GufaMenuIcon))
+                }
+              } catch {
+                /* 旧版没有 contextMenu.icon slot 时忽略 */
+              }
+            })
+          }
+        } catch {
+          /* ignore */
+        }
+        try {
+          void G.api('dev.log', { message: 'workspace-context-menu registered target=workspace icon=gufa-code.menu' }).catch(() => {})
+        } catch {
+          /* ignore */
+        }
         const cleanup = () => {
           try { if (typeof dispose === 'function') dispose() } catch { /* ignore */ }
         }

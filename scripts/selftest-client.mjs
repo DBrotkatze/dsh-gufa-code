@@ -570,6 +570,7 @@ if (windowStub.__GUFA_CODE__?.G?.__dock !== undefined) {
   check('official contextMenus registers workspace target', registered !== null && registered.target === 'workspace' && registered.order === 150, JSON.stringify(registered && { target: registered.target, order: registered.order }))
   const views = registered !== null ? registered.resolve({ workspaceId: 'ws-1', path: '/tmp/project-a', displayTitle: 'Project A' }) : []
   check('official workspace action label + run', views.length === 1 && typeof views[0].label === 'string' && views[0].label !== '' && typeof views[0].run === 'function', JSON.stringify(views))
+  check('official workspace action has keyed icon', views.length === 1 && views[0].icon?.key === 'gufa-code.menu' && typeof G.GufaMenuIcon === 'function')
   check('official contextMenus effect cleanup registered', effectSeen === true)
 }
 
