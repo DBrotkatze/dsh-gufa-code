@@ -97,7 +97,7 @@ dsh plugin add dsh-gufa-code
 - 工作区列表改为从 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 读取主目录（0.4 移除了 `Workspace.path`），修复实例窗口/工作区选择器选不了工作区、入口工作区找不到路径；
 - 工作区「…」菜单识别 DSH 0.4 的「编辑工作区…」文案（原「重命名」），「古法编程」入口恢复显示；
 - 关联服务注入同时兼容 `uiSession.sessionStatus` / `uiSession:sessionStatus`、`connection.authentication` / `connection:authentication` 两种键名（0.4 起用冒号）；
-- 菜单扫描增加诊断日志：找不到工作区菜单时输出 `role=menu` 文本样本。
+- 菜单扫描增加诊断日志：找不到工作区菜单时输出 `role=menu` 文本样本；补充「编辑工作区… / 重命名」文案匹配的 client 回归测试。
 
 **DSH 0.3 兼容与社区 PR**
 - DSH 0.3 Host 鉴权兼容：`connection.admit()` / WebServer `peer`、路由 `auth`、终端票据通道、悬浮层/实例窗口 `entry-url`、标题快照新返回格式，同时保留 DSH 0.2.x 回退（PR #9，感谢 @fineall）；
@@ -183,7 +183,7 @@ dsh plugin add dsh-gufa-code
 
 ## 更新日志
 
-### 1.3.240（最新）
+### 1.3.241（最新）
 
 **资源管理器**
 - 点击空白处选中工作区根目录；之后新建/粘贴默认落到根目录；

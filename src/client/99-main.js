@@ -2,6 +2,18 @@
  * 99-main：client 模块装配 —— 注册「古法编程」侧边栏按钮与 main 面板。
  * 这是 build-client.mjs 拼接的最后一个文件，factory 必须在这里返回插件对象。
  */
+/** 工作区编辑菜单文案：DSH 0.4 起由「重命名」改为「编辑工作区…」。 */
+G.isWorkspaceEditMenuText = function isWorkspaceEditMenuText(text) {
+  const value = String(text ?? '')
+  return /^(重命名|编辑工作区)/.test(value) || /^(rename|edit workspace)/i.test(value)
+}
+
+/** 工作区删除菜单文案。 */
+G.isWorkspaceDeleteMenuText = function isWorkspaceDeleteMenuText(text) {
+  const value = String(text ?? '')
+  return value.includes('删除工作区') || /delete workspace/i.test(value)
+}
+
 /**
  * 把「古法编程」作为一行注入到工作区行的「...」菜单里（第二个位置）。
  * DSH 的 workspace 菜单没有可用的 slot，只能在菜单弹出后克隆原生菜单项注入。
@@ -35,8 +47,8 @@ G.installWorkspaceMenuEntry = function installWorkspaceMenuEntry(ctx) {
     }
   }
 
-  const isRenameText = (text) => /^(重命名|编辑工作区)/.test(text) || /^(rename|edit workspace)/i.test(text)
-  const isDeleteText = (text) => text.includes('删除工作区') || /delete workspace/i.test(text)
+  const isRenameText = (text) => G.isWorkspaceEditMenuText(text)
+  const isDeleteText = (text) => G.isWorkspaceDeleteMenuText(text)
 
   /** 找文本最深匹配的元素（避免选中包含图标的父容器）。 */
   const deepestByText = (scope, predicate) => {

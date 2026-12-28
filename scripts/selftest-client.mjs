@@ -551,5 +551,14 @@ if (windowStub.__GUFA_CODE__?.G?.__dock !== undefined) {
   D.restore(shiftedConversation, saved2)
 }
 
+
+/* ── 工作区菜单文案兼容 DSH 0.4「编辑工作区…」 ─────────────────────────── */
+{
+  check('workspace menu edit text matches DSH 0.4', G.isWorkspaceEditMenuText('编辑工作区…') && G.isWorkspaceEditMenuText('编辑工作区') && G.isWorkspaceEditMenuText('Edit workspace…'))
+  check('workspace menu edit text still matches legacy rename', G.isWorkspaceEditMenuText('重命名') && G.isWorkspaceEditMenuText('Rename'))
+  check('workspace menu edit does not match delete', !G.isWorkspaceEditMenuText('删除工作区') && !G.isWorkspaceEditMenuText('Delete workspace'))
+  check('workspace menu delete text', G.isWorkspaceDeleteMenuText('删除工作区') && G.isWorkspaceDeleteMenuText('Delete workspace'))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed === 0 ? 0 : 1)
