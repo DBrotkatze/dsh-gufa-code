@@ -175,7 +175,7 @@ function smoke(name, fn) {
 const G = windowStub.__GUFA_CODE__?.G
 check('debug handle exposes G', G !== undefined && typeof G === 'object')
 
-check('workspace menu injector exposed', typeof G.installWorkspaceMenuEntry === 'function')
+check('workspace context menu installer exposed', typeof G.installWorkspaceContextMenu === 'function')
 check('GufaApp is a component function', typeof mainPanel.component === 'function')
 
 if (G !== undefined) {
@@ -552,12 +552,25 @@ if (windowStub.__GUFA_CODE__?.G?.__dock !== undefined) {
 }
 
 
-/* ── 工作区菜单文案兼容 DSH 0.4「编辑工作区…」 ─────────────────────────── */
+/* ── 工作区菜单走 DSH 官方 contextMenus 注册（不依赖菜单文案） ───────────── */
 {
-  check('workspace menu edit text matches DSH 0.4', G.isWorkspaceEditMenuText('编辑工作区…') && G.isWorkspaceEditMenuText('编辑工作区') && G.isWorkspaceEditMenuText('Edit workspace…'))
-  check('workspace menu edit text still matches legacy rename', G.isWorkspaceEditMenuText('重命名') && G.isWorkspaceEditMenuText('Rename'))
-  check('workspace menu edit does not match delete', !G.isWorkspaceEditMenuText('删除工作区') && !G.isWorkspaceEditMenuText('Delete workspace'))
-  check('workspace menu delete text', G.isWorkspaceDeleteMenuText('删除工作区') && G.isWorkspaceDeleteMenuText('Delete workspace'))
+  let registered = null
+  let effectSeen = false
+  const fakeMenus = {
+    register(input) { registered = input; return () => {} },
+  }
+  const fakeCtx = {
+    inject(deps, callback) {
+      if (Array.isArray(deps) && deps.includes('contextMenus')) {
+        callback({ contextMenus: fakeMenus, effect: () => { effectSeen = true } })
+      }
+    },
+  }
+  G.installWorkspaceContextMenu(fakeCtx)
+  check('official contextMenus registers workspace target', registered !== null && registered.target === 'workspace' && registered.order === 150, JSON.stringify(registered && { target: registered.target, order: registered.order }))
+  const views = registered !== null ? registered.resolve({ workspaceId: 'ws-1', path: '/tmp/project-a', displayTitle: 'Project A' }) : []
+  check('official workspace action label + run', views.length === 1 && typeof views[0].label === 'string' && views[0].label !== '' && typeof views[0].run === 'function', JSON.stringify(views))
+  check('official contextMenus effect cleanup registered', effectSeen === true)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

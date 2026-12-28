@@ -2,212 +2,68 @@
  * 99-main：client 模块装配 —— 注册「古法编程」侧边栏按钮与 main 面板。
  * 这是 build-client.mjs 拼接的最后一个文件，factory 必须在这里返回插件对象。
  */
-/** 工作区编辑菜单文案：DSH 0.4 起由「重命名」改为「编辑工作区…」。 */
-G.isWorkspaceEditMenuText = function isWorkspaceEditMenuText(text) {
-  const value = String(text ?? '')
-  return /^(重命名|编辑工作区)/.test(value) || /^(rename|edit workspace)/i.test(value)
-}
-
-/** 工作区删除菜单文案。 */
-G.isWorkspaceDeleteMenuText = function isWorkspaceDeleteMenuText(text) {
-  const value = String(text ?? '')
-  return value.includes('删除工作区') || /delete workspace/i.test(value)
+/** 从工作区「…」菜单进入古法编程：先记住目标工作区 key，再进入 IDE 由 boot 按 key 打开。 */
+G.enterGufaFromWorkspace = function enterGufaFromWorkspace(workspaceKey) {
+  try {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  } catch {
+    /* ignore */
+  }
+  G.pendingEntryWorkspace = typeof workspaceKey === 'string' && workspaceKey !== '' ? { key: workspaceKey } : null
+  window.setTimeout(() => {
+    try {
+      G.enterGufa()
+    } catch (error) {
+      console.error('[gufa-code] 从工作区菜单进入失败', error)
+    }
+  }, 120)
 }
 
 /**
- * 把「古法编程」作为一行注入到工作区行的「...」菜单里（第二个位置）。
- * DSH 的 workspace 菜单没有可用的 slot，只能在菜单弹出后克隆原生菜单项注入。
- * 菜单是复用的 portal 容器，打开时不产生 childList 变化，因此用点击/指针事件 + 轮询兜底触发扫描。
+ * 用 DSH 官方 contextMenus 注册工作区菜单项：target 为 workspace，不依赖菜单文案、语言或 DOM 结构。
+ * DSH 0.2.2 起的工作区菜单都通过这个服务提供（0.4 的 action id 由 workspace.rename 变为 workspace.edit，但 target 不变）。
  */
-G.installWorkspaceMenuEntry = function installWorkspaceMenuEntry(ctx) {
-  if (typeof document === 'undefined') return () => {}
-  let lastWorkspaceKey = ''
-  let observer = null
-  let scanTimer = 0
-  let pollTimer = 0
-  let diagLogged = false
-
-  const log = (message) => {
-    try {
-      void G.api('dev.log', { message: `menu-entry ${message}` }).catch(() => {})
-    } catch {
-      /* ignore */
-    }
-  }
-
-  const removeInjected = () => {
-    for (const node of Array.from(document.querySelectorAll('[data-gufa-workspace-menu]'))) node.remove()
-  }
-
-  const labelOf = () => {
-    try {
-      return G.t('panel.label')
-    } catch {
-      return '古法编程'
-    }
-  }
-
-  const isRenameText = (text) => G.isWorkspaceEditMenuText(text)
-  const isDeleteText = (text) => G.isWorkspaceDeleteMenuText(text)
-
-  /** 找文本最深匹配的元素（避免选中包含图标的父容器）。 */
-  const deepestByText = (scope, predicate) => {
-    let best = null
-    for (const element of Array.from(scope.querySelectorAll('*'))) {
-      const text = (element.textContent ?? '').trim()
-      if (text !== '' && predicate(text)) best = element
-    }
-    return best
-  }
-
-  /** 同时包含「重命名 / 删除工作区」的最小容器。 */
-  const findWorkspaceMenu = () => {
-    for (const menu of Array.from(document.querySelectorAll('[role="menu"]'))) {
-      const text = menu.textContent ?? ''
-      if (isDeleteText(text) && isRenameText(text)) return menu
-    }
-    for (const element of Array.from(document.body.querySelectorAll('div,ul,section'))) {
-      const text = element.textContent ?? ''
-      if (!isDeleteText(text) || !isRenameText(text)) continue
-      let deeper = false
-      for (const child of Array.from(element.children)) {
-        const childText = child.textContent ?? ''
-        if (isDeleteText(childText) && isRenameText(childText)) {
-          deeper = true
-          break
-        }
-      }
-      if (!deeper) return element
-    }
-    return null
-  }
-
-  const injectInto = (menu) => {
-    if (menu.querySelector('[data-gufa-workspace-menu]') !== null) return true
-    const renameEl = deepestByText(menu, isRenameText)
-    const deleteEl = deepestByText(menu, isDeleteText)
-    if (renameEl === null || deleteEl === null) return false
-    /* 两个菜单项的最近公共父节点 = 菜单列表容器 */
-    let list = renameEl.parentElement
-    while (list !== null && !list.contains(deleteEl)) list = list.parentElement
-    if (list === null) return false
-    /* 从列表容器向上找一层得到完整的菜单项（含原生图标与内边距），而不是只克隆文字节点 */
-    const liftToItem = (target) => {
-      let item = target
-      while (item.parentElement !== null && item.parentElement !== list) item = item.parentElement
-      return item
-    }
-    const renameItem = liftToItem(renameEl)
-    const deleteItem = liftToItem(deleteEl)
-    const row = renameItem.cloneNode(true)
-    row.setAttribute('data-gufa-workspace-menu', '')
-    /* 换标签：只替换最深的纯文本元素，保留原生图标 */
-    const label = deepestByText(row, isRenameText)
-    if (label !== null && label.children.length === 0) label.textContent = labelOf()
-    else row.textContent = labelOf()
-    row.addEventListener('click', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      void enterFromWorkspace(lastWorkspaceKey)
-    }, true)
-    try {
-      list.insertBefore(row, deleteItem)
-    } catch {
-      return false
-    }
-    return true
-  }
-
-  const enterFromWorkspace = async (workspaceKey) => {
-    try {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    } catch {
-      /* ignore */
-    }
-    G.pendingEntryWorkspace = typeof workspaceKey === 'string' && workspaceKey !== '' ? { key: workspaceKey } : null
-    window.setTimeout(() => {
-      try {
-        G.enterGufa()
-      } catch (error) {
-        console.error('[gufa-code] 从工作区菜单进入失败', error)
-      }
-    }, 120)
-  }
-
-  const scan = () => {
-    try {
-      const menu = findWorkspaceMenu()
-      const roleMenus = document.querySelectorAll('[role="menu"]')
-      if (menu === null) {
-        if (!diagLogged && roleMenus.length > 0) {
-          diagLogged = true
-          const sample = Array.from(roleMenus).map((node) => (node.textContent ?? '').trim().slice(0, 80)).join(' | ')
-          log(`diag roleMenus=${roleMenus.length} injected=false sample=${sample}`)
-        }
-        return
-      }
-      const injected = injectInto(menu)
-      if (!diagLogged) {
-        diagLogged = true
-        log(`diag roleMenus=${roleMenus.length} injected=${injected}`)
-      }
-    } catch (error) {
-      if (!diagLogged) {
-        diagLogged = true
-        log(`diag error=${String(error && error.message ? error.message : error)}`)
-      }
-    }
-  }
-
-  const scheduleScan = (delayMs) => {
-    if (scanTimer !== 0) return
-    scanTimer = window.setTimeout(() => {
-      scanTimer = 0
-      scan()
-    }, typeof delayMs === 'number' ? delayMs : 50)
-  }
-
-  const onPointer = (event) => {
-    scheduleScan(60)
-    scheduleScan(220)
-    try {
-      const target = event.target
-      const row = target !== null && target !== undefined && typeof target.closest === 'function'
-        ? target.closest('[data-row-key^="workspace:"]')
-        : null
-      if (row !== null) lastWorkspaceKey = String(row.getAttribute('data-row-key') ?? '').slice('workspace:'.length)
-    } catch {
-      /* ignore */
-    }
-  }
-
-  removeInjected()
-  document.addEventListener('click', onPointer, true)
-  document.addEventListener('pointerdown', onPointer, true)
+G.installWorkspaceContextMenu = function installWorkspaceContextMenu(ctx) {
   try {
-    observer = new MutationObserver(() => scheduleScan(60))
-    observer.observe(document.body, { childList: true, subtree: true })
+    if (ctx === null || ctx === undefined || typeof ctx.inject !== 'function') return
+    ctx.inject(['contextMenus'], (scope) => {
+      try {
+        const menus = scope !== null && scope !== undefined
+          ? (scope.contextMenus !== undefined ? scope.contextMenus : (typeof scope.get === 'function' ? scope.get('contextMenus') : undefined))
+          : undefined
+        if (menus === undefined || menus === null || typeof menus.register !== 'function') return
+        const label = (() => {
+          try { return G.t('panel.label') } catch { return '古法编程' }
+        })()
+        const dispose = menus.register({
+          id: 'gufa-code.workspace',
+          target: 'workspace',
+          order: 150,
+          resolve: (target) => {
+            const workspaceId = target !== null && target !== undefined && typeof target.workspaceId === 'string' ? target.workspaceId : ''
+            if (workspaceId === '') return []
+            return [{
+              id: 'open',
+              label,
+              run: () => { G.enterGufaFromWorkspace(workspaceId) },
+            }]
+          },
+        })
+        const cleanup = () => {
+          try { if (typeof dispose === 'function') dispose() } catch { /* ignore */ }
+        }
+        try {
+          if (typeof scope.effect === 'function') scope.effect(() => cleanup, 'gufa-code: workspace context menu')
+          else if (typeof ctx.effect === 'function') ctx.effect(() => cleanup, 'gufa-code: workspace context menu')
+        } catch {
+          /* ignore */
+        }
+      } catch (error) {
+        console.error('[gufa-code] 注册工作区 contextMenus 入口失败', error)
+      }
+    })
   } catch {
-    observer = null
-  }
-  pollTimer = window.setInterval(() => {
-    try {
-      if (typeof G.mode?.get === 'function' && G.mode.get() === true) return
-      if (document.querySelector('[role="menu"]') !== null) scan()
-    } catch {
-      /* ignore */
-    }
-  }, 500)
-  return () => {
-    if (pollTimer !== 0) window.clearInterval(pollTimer)
-    pollTimer = 0
-    if (observer !== null) observer.disconnect()
-    observer = null
-    if (scanTimer !== 0) window.clearTimeout(scanTimer)
-    scanTimer = 0
-    document.removeEventListener('click', onPointer, true)
-    document.removeEventListener('pointerdown', onPointer, true)
-    removeInjected()
+    /* 旧版 DSH 没有 contextMenus：继续 DOM 注入 */
   }
 }
 
@@ -965,12 +821,11 @@ const GUFA_PLUGIN = {
       console.error('[gufa-code] 文件关联打开器安装失败', error)
     }
 
-    // 入口：工作区行的「...」菜单里注入「古法编程」一行。
+    // 入口：通过 DSH 官方 contextMenus 注册工作区「…」菜单里的「古法编程」。
     try {
-      const disposeMenuEntry = G.installWorkspaceMenuEntry(ctx)
-      if (typeof disposeMenuEntry === 'function') ctx.effect(() => disposeMenuEntry, 'gufa-code: workspace menu entry')
+      G.installWorkspaceContextMenu(ctx)
     } catch (error) {
-      console.error('[gufa-code] 安装工作区菜单入口失败', error)
+      console.error('[gufa-code] 注册工作区 contextMenus 入口失败', error)
     }
 
     // 经典模式聊天右上角工具区：在头像菜单左侧的空位放「古法编程」文本入口。
