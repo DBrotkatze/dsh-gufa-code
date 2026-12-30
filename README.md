@@ -93,6 +93,9 @@ dsh plugin add dsh-gufa-code
 **Git 刷新**
 - 去掉 Git 的定时轮询（根仓库 3.5s、子目录仓库摘要 5s、非 Git 目录 6s）；改为事件驱动：保存/新建/删除/重命名/搜索替换/外部改动已打开文件/Git 操作时刷新一次；进入 Git 页签刷新一次并按需 fetch 远端；窗口重新获得焦点时补一次。
 
+**快捷键热重载自愈**
+- 修复插件热重载（例如更新到 1.3.244 后 HMR）导致快捷键失效：`installShortcutIntegration` 把「已订阅/已打补丁」状态、旧 dispatch 补丁和定时器留在跨模块共享的 `shortcuts` 服务对象上，新模块看到标记就跳过接管，旧 dispatch 又引用旧的 mode 状态；现在用模块 generation token 做清理（旧订阅、定时器、dispatch 补丁、commands.set 补丁全部还原后重新安装），并在 IDE 每次挂载时主动重装一次；新日志 `shortcut-integration generation-reset`。
+
 **JS/TS/JSON/CSS/HTML 语言服务**
 - 修复 Monaco 语言 worker 的模块路径 404：`worker-bootstrap.js` 只设置了 `MonacoEnvironment.baseUrl`，而 workerMain 按 `baseUrl + 'vs/...'` 解析模块，插件的静态资产根目录本身就是 `vs/`，导致 `vs/language/typescript/tsWorker.js` 实际请求到 `/asset/monaco/vs/...` 不存在。现在 workerMain 加载后补 `require.config({ paths: { vs: base } })`；`JSON.parse` / `JSON.stringify` 等 JS 方法联想恢复，JSON/CSS/HTML/TS 语言服务一并受益；bootstrap 缓存参数升到 `v=4`。
 
@@ -187,7 +190,7 @@ dsh plugin add dsh-gufa-code
 
 ## 更新日志
 
-### 1.3.244（最新）
+### 1.3.245（最新）
 
 **资源管理器**
 - 点击空白处选中工作区根目录；之后新建/粘贴默认落到根目录；

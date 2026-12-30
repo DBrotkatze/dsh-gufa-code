@@ -723,7 +723,10 @@ const GUFA_PLUGIN = {
             } catch {
               service = undefined
             }
-            if (service !== undefined && service !== null) G.installShortcutIntegration(service)
+            if (service !== undefined && service !== null) {
+              G.shortcutService = service
+              G.installShortcutIntegration(service)
+            }
           } catch (error) {
             console.error('[gufa-code] 安装原生快捷键集成失败', error)
           }

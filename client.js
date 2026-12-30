@@ -16,7 +16,7 @@ const GUFA_NS = 'gufa-code'
 const G = {}
 G.NS = GUFA_NS
 /** 客户端构建标记（排查页面是否加载了新代码时看标题栏） */
-G.BUILD = '1.3.244'
+G.BUILD = '1.3.245'
 G.PANEL_ID = 'gufa-code'
 /** 从哪个工作区点进来的（工作区菜单/节点按钮写入，App 启动时消费）。 */
 G.pendingEntryWorkspace = null
@@ -12405,6 +12405,10 @@ G.shortcutAction = function shortcutAction(event) {
 let gufaShortcutHandlers = null
 /** 原生快捷键服务的注册结果（null 表示尚未注册）。 */
 G.shortcutServiceActive = null
+/** 当前快捷键服务对象，供 IDE 挂载时主动重装集成（热重载后也能自愈）。 */
+G.shortcutService = null
+/** 每代插件模块一个 token：插件热重载后识别旧模块留在 service/registry 上的状态并清理。 */
+const GUFA_SHORTCUT_MODULE_TOKEN = {}
 let gufaShortcutBridgeInstalled = false
 
 /** 在插件启动时安装一次全局捕获监听（早于任何 React 组件，稳定可复用）。 */
@@ -12533,6 +12537,42 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
     const registry = service === null || service === undefined ? undefined : service.registry
     if (registry === null || registry === undefined) return false
 
+    /* ── 插件热重载：service 是跨模块单例，旧模块留下的订阅/定时器/dispatch 补丁必须清掉，
+       否则新模块会看到「已订阅 / 已打补丁」而跳过，快捷键就只剩 DOM 桥。 ── */
+    if (service.__gufaShortcutGeneration !== GUFA_SHORTCUT_MODULE_TOKEN) {
+      const hadPrevious = service.__gufaShortcutGeneration !== undefined || service.__gufaModeSubscribed === true || service.__gufaHealthTimer !== undefined || service.__gufaDispatchPatched === true
+      try { if (typeof service.__gufaModeUnsubscribe === 'function') service.__gufaModeUnsubscribe() } catch { /* ignore */ }
+      try { if (typeof service.__gufaIntegrationUnsubscribe === 'function') service.__gufaIntegrationUnsubscribe() } catch { /* ignore */ }
+      try { if (typeof service.__gufaCatalogUnsubscribe === 'function') service.__gufaCatalogUnsubscribe() } catch { /* ignore */ }
+      try { if (service.__gufaIntegrationTimer !== undefined && service.__gufaIntegrationTimer !== null) window.clearInterval(service.__gufaIntegrationTimer) } catch { /* ignore */ }
+      try { if (service.__gufaHealthTimer !== undefined && service.__gufaHealthTimer !== null) window.clearInterval(service.__gufaHealthTimer) } catch { /* ignore */ }
+      try {
+        if (registry.__gufaDispatchPatched === true && typeof registry.__gufaOriginalDispatch === 'function') {
+          registry.dispatch = registry.__gufaOriginalDispatch
+        }
+      } catch { /* ignore */ }
+      try {
+        const commands0 = registry.commands
+        if (commands0 !== null && commands0 !== undefined && commands0.__gufaSetPatched === true && typeof commands0.__gufaOriginalSet === 'function') {
+          commands0.set = commands0.__gufaOriginalSet
+        }
+        if (commands0 !== null && commands0 !== undefined) {
+          delete commands0.__gufaSetPatched
+          delete commands0.__gufaOriginalSet
+        }
+      } catch { /* ignore */ }
+      for (const key of ['__gufaModeSubscribed', '__gufaModeUnsubscribe', '__gufaIntegrationSubscribed', '__gufaIntegrationUnsubscribe', '__gufaCatalogSubscribed', '__gufaCatalogUnsubscribe', '__gufaIntegrationAttempts', '__gufaIntegrationTimer', '__gufaHealthTimer', '__gufaHealthLogs', '__gufaLastIntegrationSignature']) {
+        try { delete service[key] } catch { /* ignore */ }
+      }
+      try { delete registry.__gufaDispatchPatched } catch { /* ignore */ }
+      try { delete registry.__gufaOriginalDispatch } catch { /* ignore */ }
+      try { delete registry.__gufaDispatchGeneration } catch { /* ignore */ }
+      service.__gufaShortcutGeneration = GUFA_SHORTCUT_MODULE_TOKEN
+      if (hadPrevious) {
+        try { void G.api('dev.log', { message: `shortcut-integration generation-reset mode=${G.mode.get() === true}` }).catch(() => {}) } catch { /* ignore */ }
+      }
+    }
+
     // 1) 撤销旧版本（如果有）对 dispatch 的补丁
     if (registry.__gufaPatched === true) {
       if (typeof registry.__gufaOriginalDispatch === 'function') registry.dispatch = registry.__gufaOriginalDispatch
@@ -12584,9 +12624,10 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
     if (service.__gufaModeSubscribed !== true && G.mode !== null && G.mode !== undefined && typeof G.mode.subscribe === 'function') {
       service.__gufaModeSubscribed = true
       try {
-        G.mode.subscribe(() => {
+        const off = G.mode.subscribe(() => {
           try { G.installShortcutIntegration(service) } catch { /* ignore */ }
         })
+        if (typeof off === 'function') service.__gufaModeUnsubscribe = off
       } catch {
         /* ignore */
       }
@@ -12720,6 +12761,7 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
       try {
         if (typeof commands.set === 'function' && commands.__gufaSetPatched !== true) {
           const originalSet = commands.set
+          try { commands.__gufaOriginalSet = originalSet } catch { /* ignore */ }
           commands.set = function gufaShortcutCommandsSet(id, command) {
             const result = originalSet.call(this, id, command)
             try {
@@ -12806,6 +12848,7 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
         }
         registry.__gufaOriginalDispatch = originalDispatch
         registry.__gufaDispatchPatched = true
+        registry.__gufaDispatchGeneration = GUFA_SHORTCUT_MODULE_TOKEN
       }
     } catch {
       /* ignore */
@@ -12842,13 +12885,14 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
           if (service.__gufaIntegrationSubscribed !== true && service.config !== null && service.config !== undefined && typeof service.config.subscribe === 'function') {
             service.__gufaIntegrationSubscribed = true
             try {
-              service.config.subscribe(() => {
+              const off = service.config.subscribe(() => {
                 try {
                   if (service.__gufaIntegrationTimer === undefined || service.__gufaIntegrationTimer === null) G.installShortcutIntegration(service)
                 } catch {
                   /* ignore */
                 }
               })
+              if (typeof off === 'function') service.__gufaIntegrationUnsubscribe = off
             } catch {
               /* ignore */
             }
@@ -12870,7 +12914,7 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
               if (G.mode.get() !== true) return
               const registryNow = service.registry
               if (registryNow === null || registryNow === undefined) return
-              const dispatchOk = registryNow.__gufaDispatchPatched === true
+              const dispatchOk = registryNow.__gufaDispatchPatched === true && registryNow.__gufaDispatchGeneration === GUFA_SHORTCUT_MODULE_TOKEN
               let wrapMissing = false
               const commandsNow = registryNow.commands
               if (commandsNow !== null && commandsNow !== undefined && typeof commandsNow.get === 'function') {
@@ -12902,13 +12946,14 @@ G.installShortcutIntegration = function installShortcutIntegration(service) {
         if (service.__gufaCatalogSubscribed !== true && service.catalog !== null && service.catalog !== undefined && typeof service.catalog.subscribe === 'function') {
           service.__gufaCatalogSubscribed = true
           try {
-            service.catalog.subscribe(() => {
+            const off = service.catalog.subscribe(() => {
               try {
                 if (G.mode.get() === true) G.installShortcutIntegration(service)
               } catch {
                 /* ignore */
               }
             })
+            if (typeof off === 'function') service.__gufaCatalogUnsubscribe = off
           } catch {
             /* ignore */
           }
@@ -13106,6 +13151,16 @@ G.shortcutKeyText = function shortcutKeyText(entry) {
  * @param {Record<string, () => void>} handlers
  */
 G.useIdeShortcuts = function useIdeShortcuts(handlers) {
+  /* IDE 每次挂载（包括热重载后）主动重装一次原生快捷键集成；不能只依赖 service 上的订阅标记。 */
+  useEffect(() => {
+    try {
+      if (G.shortcutService !== null && G.shortcutService !== undefined && typeof G.installShortcutIntegration === 'function') {
+        G.installShortcutIntegration(G.shortcutService)
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
   useEffect(() => {
     gufaShortcutHandlers = handlers
     try {
@@ -17901,7 +17956,10 @@ const GUFA_PLUGIN = {
             } catch {
               service = undefined
             }
-            if (service !== undefined && service !== null) G.installShortcutIntegration(service)
+            if (service !== undefined && service !== null) {
+              G.shortcutService = service
+              G.installShortcutIntegration(service)
+            }
           } catch (error) {
             console.error('[gufa-code] 安装原生快捷键集成失败', error)
           }
