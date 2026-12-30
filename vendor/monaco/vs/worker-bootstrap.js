@@ -13,4 +13,7 @@
   if (base === href || base === '') base = '/gufa-code/asset/monaco'
   self.MonacoEnvironment = { baseUrl: base + '/' }
   importScripts(base + '/base/worker/workerMain.js')
+  // 语言 worker 的模块 ID 以 vs/ 开头，而我们的静态资产根目录本身就是 vs/；
+  // workerMain 默认按 baseUrl + 'vs/...' 解析会 404，这里把 vs 映射回资产根。
+  try { require.config({ paths: { vs: base } }) } catch (e) {}
 })()

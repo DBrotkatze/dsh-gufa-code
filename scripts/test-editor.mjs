@@ -479,10 +479,16 @@ test('worker 工厂用同源 worker-bootstrap.js 作为 Worker 入口', () => {
     const environment = fakeWindow.MonacoEnvironment
     assert.equal(typeof environment.getWorker, 'function')
     const worker = environment.getWorker('workerMain.js', 'typescript')
-    assert.equal(worker.url, '/gufa-code/asset/monaco/worker-bootstrap.js?v=3')
+    assert.equal(worker.url, '/gufa-code/asset/monaco/worker-bootstrap.js?v=4')
     assert.equal(worker.options.name, 'typescript')
     assert.equal(blobs.length, 0, '同源 bootstrap 可用时不应再创建 blob worker')
   })
+})
+
+test('worker-bootstrap.js 把 vs 映射回资产根（修复 ts/json/css worker 模块 404）', () => {
+  const script = readFileSync(join(root, 'vendor', 'monaco', 'vs', 'worker-bootstrap.js'), 'utf8')
+  assert.ok(script.includes("require.config({ paths: { vs: base } })"), '应配置 paths.vs')
+  assert.ok(script.indexOf('workerMain.js') < script.indexOf("require.config({ paths: { vs: base } })"), '应在 workerMain 之后配置（workerMain 会设置 baseUrl）')
 })
 
 /* ── 依次执行（支持 async 用例） ─────────────────────────────────────── */

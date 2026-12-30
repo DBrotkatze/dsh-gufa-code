@@ -301,7 +301,7 @@
       return worker
     }
     try {
-      const url = `${G.asset('monaco')}/worker-bootstrap.js?v=3`
+      const url = `${G.asset('monaco')}/worker-bootstrap.js?v=4`
       return watch(new Worker(url, { name }), url)
     } catch (error) {
       const blob = new Blob([gufaWorkerScript(base)], { type: 'text/javascript' })

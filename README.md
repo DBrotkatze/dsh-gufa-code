@@ -93,6 +93,9 @@ dsh plugin add dsh-gufa-code
 **Git 刷新**
 - 去掉 Git 的定时轮询（根仓库 3.5s、子目录仓库摘要 5s、非 Git 目录 6s）；改为事件驱动：保存/新建/删除/重命名/搜索替换/外部改动已打开文件/Git 操作时刷新一次；进入 Git 页签刷新一次并按需 fetch 远端；窗口重新获得焦点时补一次。
 
+**JS/TS/JSON/CSS/HTML 语言服务**
+- 修复 Monaco 语言 worker 的模块路径 404：`worker-bootstrap.js` 只设置了 `MonacoEnvironment.baseUrl`，而 workerMain 按 `baseUrl + 'vs/...'` 解析模块，插件的静态资产根目录本身就是 `vs/`，导致 `vs/language/typescript/tsWorker.js` 实际请求到 `/asset/monaco/vs/...` 不存在。现在 workerMain 加载后补 `require.config({ paths: { vs: base } })`；`JSON.parse` / `JSON.stringify` 等 JS 方法联想恢复，JSON/CSS/HTML/TS 语言服务一并受益；bootstrap 缓存参数升到 `v=4`。
+
 **DSH 0.4 兼容**
 - 工作区列表改为从 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 读取主目录（0.4 移除了 `Workspace.path`），修复实例窗口/工作区选择器选不了工作区、入口工作区找不到路径；
 - 工作区「…」菜单改用 DSH 官方 `contextMenus.register({ target: 'workspace' })` 注册「古法编程」入口（order 150），按捕获的 `workspaceId` 进入；不再识别菜单文案，也不依赖 DOM 结构；0.4 的 action id 改名不影响；
@@ -184,7 +187,7 @@ dsh plugin add dsh-gufa-code
 
 ## 更新日志
 
-### 1.3.243（最新）
+### 1.3.244（最新）
 
 **资源管理器**
 - 点击空白处选中工作区根目录；之后新建/粘贴默认落到根目录；
